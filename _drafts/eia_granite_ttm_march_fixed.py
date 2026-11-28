@@ -4,10 +4,11 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import signalplot
 import torch
 from tsfm_public.toolkit.get_model import get_model
 from tsfm_public.toolkit.time_series_preprocessor import TimeSeriesPreprocessor
+
+plt.style.use(Path(__file__).resolve().parent.parent / "article.mplstyle")
 
 
 @dataclass
@@ -126,7 +127,7 @@ def main() -> None:
             color="#000000",
         )
         ax.set_title("EIA Net Generation — Granite TTM forecast Jan–Aug 2025")
-        signalplot.save("eia_granite_ttm_last_fold.png")
+        plt.savefig("eia_granite_ttm_last_fold.png")
 
 
 if __name__ == "__main__":
