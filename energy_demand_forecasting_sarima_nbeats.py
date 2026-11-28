@@ -11,6 +11,9 @@ from darts.models import NBEATSModel, RNNModel
 from darts.utils.timeseries_generation import datetime_attribute_timeseries
 from sklearn.metrics import mean_absolute_error, mean_absolute_percentage_error
 from statsmodels.tsa.statespace.sarimax import SARIMAX
+from pathlib import Path
+
+plt.style.use(Path(__file__).with_name("article.mplstyle"))
 
 
 def load_dataset_download_from_kaggle_first() -> None:

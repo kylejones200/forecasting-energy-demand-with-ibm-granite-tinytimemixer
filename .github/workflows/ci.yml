@@ -22,11 +22,8 @@ jobs:
           for path in src tests scripts; do
             [ -e "$path" ] && targets="$targets $path"
           done
-          if [ -z "$targets" ] && [ -f main.py ] && ! head -1 main.py | grep -q '^---'; then
-            targets="main.py"
-          fi
           if [ -z "$targets" ]; then
-            echo "No lint targets (src/, tests/, scripts/, or main.py). Skipping."
+            echo "No lint targets (src/, tests/, scripts/). Skipping."
             exit 0
           fi
           # Syntax-only checks to keep CI light and avoid style noise on article repos.

@@ -4,6 +4,10 @@ Magics and shell lines are commented out. Run with a normal Python interpreter."
 
 import pandas as pd
 import plotly.express as px
+from pathlib import Path
+import matplotlib.pyplot as plt
+
+plt.style.use(Path(__file__).with_name("article.mplstyle"))
 
 
 def main() -> None:

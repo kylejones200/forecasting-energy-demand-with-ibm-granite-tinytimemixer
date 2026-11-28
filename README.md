@@ -14,29 +14,21 @@ I tested Granite TTM on ERCOT's energy demand data. ERCOT (Electric Reliability 
 
 Medium article: [Forecasting Energy Demand with IBM Granite TinyTimeMixer](https://medium.com/@kylejones_47003/forecasting-energy-demand-with-ibm-granite-tinytimemixer-abd16836238a)
 
-## Project Structure
+## How to run
 
-```
-.
-├── README.md           # This file
-├── main.py            # Main entry point
-├── config.yaml        # Configuration file
-├── requirements.txt   # Python dependencies
-├── src/               # Core functions
-│   ├── core.py        # Forecasting functions
-│   └── plotting.py    # Tufte-style plotting utilities
-├── tests/             # Unit tests
-├── data/              # Data files
-└── images/            # Generated plots and figures
+```bash
+uv sync
+uv run python energy_demand_forecasting_sarima_nbeats.py
 ```
 
-## Configuration
+| File | What it shows |
+|---|---|
+| `energy_demand_forecasting_sarima_nbeats.py` | SARIMA, N-BEATS and RNN forecasts of hourly national demand; reads `continuous dataset.csv` (download from Kaggle first) |
+| `Energy Demand forecasting using Ercot data with interactive plot.py` | Interactive Plotly chart of ERCOT power data from `data/power.csv` (not bundled) |
+| `_drafts/eia_granite_ttm_march_fixed.py` | Granite TinyTimeMixer forecast of EIA monthly net generation (`2001-2025 Net_generation_United_States_all_sectors_monthly.csv`, not bundled) |
 
-Edit `config.yaml` to customize:
-- Data source or synthetic generation
-- Date and demand columns
-- Model parameters
-- Output settings
+The notebooks (`*.ipynb`) are the interactive versions of the scripts. Plots use the shared matplotlib
+style in `article.mplstyle`.
 
 ## Granite TinyTimeMixer
 
@@ -47,7 +39,6 @@ IBM Granite TinyTimeMixer:
 
 ## Caveats
 
-- By default, generates synthetic hourly energy demand data.
 - Full Granite TinyTimeMixer implementation requires additional dependencies.
 - Model performance depends on data quality and temporal patterns.
 
