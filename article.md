@@ -23,11 +23,175 @@ IBM makes it easy to get started with TTM. A simple call to `get_model()` automa
 
 ```python
 from tsfm_public.toolkit.get_model import get_model
-
 TTM_MODEL_PATH = "ibm-granite/granite-timeseries-ttm-r2"
 context_length = 512
 forecast_length = 96
 model = get_model(TTM_MODEL_PATH, context_length=context_length, prediction_length=forecast_length)
+# Helpers and globals from IBM's ttm_getting_started notebook (not part of tsfm_public)
+import math
+import os
+import tempfile
+import pandas as pd
+from torch.optim import AdamW
+from torch.optim.lr_scheduler import OneCycleLR
+from transformers import EarlyStoppingCallback, Trainer, TrainingArguments, set_seed
+from tsfm_public import TrackingCallback, count_parameters, get_datasets
+from tsfm_public.toolkit.visualization import plot_predictions
+SEED = 42
+set_seed(SEED)
+OUT_DIR = "ttm_finetuned_models/"
+split_config = {"train": 0.7, "test": 0.2}  # remaining 10% is validation
+# Hourly ERCOT demand with columns datetime, demand_mw
+data = pd.read_csv("ercot_hourly_demand.csv", parse_dates=["datetime"])
+def _plot_indices(dset, wanted=(685, 118, 902, 1984, 894, 967, 304, 57, 265, 1015)):
+    return [i for i in wanted if i < len(dset)] or [0]
+# Adapted from IBM granite-tsfm notebooks/hfdemo/ttm_getting_started.ipynb (Apache-2.0)
+def zeroshot_eval(dataset_name, batch_size, context_length=512, forecast_length=96):
+    tsp = TimeSeriesPreprocessor(
+        **column_specifiers,
+        context_length=context_length,
+        prediction_length=forecast_length,
+        scaling=True,
+        encode_categorical=False,
+        scaler_type="standard",
+    )
+    zeroshot_model = get_model(
+        TTM_MODEL_PATH,
+        context_length=context_length,
+        prediction_length=forecast_length,
+        freq_prefix_tuning=False,
+        freq=None,
+        prefer_l1_loss=False,
+        prefer_longer_context=True,
+    )
+    dset_train, dset_valid, dset_test = get_datasets(
+        tsp, data, split_config, use_frequency_token=zeroshot_model.config.resolution_prefix_tuning
+    )
+    temp_dir = tempfile.mkdtemp()
+    zeroshot_trainer = Trainer(
+        model=zeroshot_model,
+        args=TrainingArguments(
+            output_dir=temp_dir,
+            per_device_eval_batch_size=batch_size,
+            seed=SEED,
+            report_to="none",
+        ),
+    )
+    print("+" * 20, "Test MSE zero-shot", "+" * 20)
+    zeroshot_output = zeroshot_trainer.evaluate(dset_test)
+    print(zeroshot_output)
+    predictions_dict = zeroshot_trainer.predict(dset_test)
+    print(predictions_dict.predictions[0].shape)
+    plot_predictions(
+        model=zeroshot_trainer.model,
+        dset=dset_test,
+        plot_dir=os.path.join(OUT_DIR, dataset_name),
+        plot_prefix="test_zeroshot",
+        indices=_plot_indices(dset_test),
+        channel=0,
+    )
+    return zeroshot_output
+def fewshot_finetune_eval(
+    dataset_name,
+    batch_size,
+    learning_rate,
+    context_length=512,
+    forecast_length=96,
+    fewshot_percent=5,
+    freeze_backbone=True,
+    num_epochs=50,
+    save_dir=OUT_DIR,
+    loss="mse",
+    quantile=0.5,
+):
+    out_dir = os.path.join(save_dir, dataset_name)
+    print("-" * 20, f"Running few-shot {fewshot_percent}%", "-" * 20)
+    tsp = TimeSeriesPreprocessor(
+        **column_specifiers,
+        context_length=context_length,
+        prediction_length=forecast_length,
+        scaling=True,
+        encode_categorical=False,
+        scaler_type="standard",
+    )
+    finetune_forecast_model = get_model(
+        TTM_MODEL_PATH,
+        context_length=context_length,
+        prediction_length=forecast_length,
+        freq_prefix_tuning=False,
+        freq=None,
+        prefer_l1_loss=False,
+        prefer_longer_context=True,
+        loss=loss,
+        quantile=quantile,
+    )
+    dset_train, dset_val, dset_test = get_datasets(
+        tsp,
+        data,
+        split_config,
+        fewshot_fraction=fewshot_percent / 100,
+        fewshot_location="first",
+        use_frequency_token=finetune_forecast_model.config.resolution_prefix_tuning,
+    )
+    if freeze_backbone:
+        print("Number of params before freezing backbone", count_parameters(finetune_forecast_model))
+        for param in finetune_forecast_model.backbone.parameters():
+            param.requires_grad = False
+        print("Number of params after freezing the backbone", count_parameters(finetune_forecast_model))
+    print(f"Using learning rate = {learning_rate}")
+    finetune_forecast_args = TrainingArguments(
+        output_dir=os.path.join(out_dir, "output"),
+        learning_rate=learning_rate,
+        num_train_epochs=num_epochs,
+        do_eval=True,
+        eval_strategy="epoch",
+        per_device_train_batch_size=batch_size,
+        per_device_eval_batch_size=batch_size,
+        dataloader_num_workers=0,
+        report_to="none",
+        save_strategy="epoch",
+        logging_strategy="epoch",
+        save_total_limit=1,
+        logging_dir=os.path.join(out_dir, "logs"),
+        load_best_model_at_end=True,
+        metric_for_best_model="eval_loss",
+        greater_is_better=False,
+        seed=SEED,
+    )
+    early_stopping_callback = EarlyStoppingCallback(
+        early_stopping_patience=10,
+        early_stopping_threshold=1e-5,
+    )
+    tracking_callback = TrackingCallback()
+    optimizer = AdamW(finetune_forecast_model.parameters(), lr=learning_rate)
+    scheduler = OneCycleLR(
+        optimizer,
+        learning_rate,
+        epochs=num_epochs,
+        steps_per_epoch=math.ceil(len(dset_train) / (batch_size)),
+    )
+    finetune_forecast_trainer = Trainer(
+        model=finetune_forecast_model,
+        args=finetune_forecast_args,
+        train_dataset=dset_train,
+        eval_dataset=dset_val,
+        callbacks=[early_stopping_callback, tracking_callback],
+        optimizers=(optimizer, scheduler),
+    )
+    finetune_forecast_trainer.train()
+    print("+" * 20, f"Test MSE after few-shot {fewshot_percent}% fine-tuning", "+" * 20)
+    finetune_forecast_trainer.model.loss = "mse"
+    fewshot_output = finetune_forecast_trainer.evaluate(dset_test)
+    print(fewshot_output)
+    plot_predictions(
+        model=finetune_forecast_trainer.model,
+        dset=dset_test,
+        plot_dir=os.path.join(OUT_DIR, dataset_name),
+        plot_prefix="test_fewshot",
+        indices=_plot_indices(dset_test),
+        channel=0,
+    )
+    return fewshot_output
 ```
 
 The context window (512 in this case) is HUGELY important for the forecasting. We are not training a model --- it is already trained. We are just using the model for inference.
